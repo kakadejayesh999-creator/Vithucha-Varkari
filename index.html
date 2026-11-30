@@ -1,0 +1,1237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>[hidden]{display:none!important}:root{color-scheme:light}</style>
+<title>Vithucha Vakari Billing</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Mukta:wght@400;500;600;700&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+/* Layout: phone-first counter POS. Table strip on top, menu grid on the left, running bill on the right (desktop) or in a bottom sheet (phone). */
+:root{
+  --bg:#f5f3f0; --surface:#ffffff; --surface2:#efebe6; --fg:#1d1a17; --muted:#665e56; --line:#e0dad2;
+  --accent:#c0361f; --accent-fg:#ffffff; --accent-soft:#fbe5df;
+  --turmeric:#e0a100; --turmeric-fg:#2a1d00; --occ:#fff3cc; --occ-line:#d9a400;
+  --ok:#1f7a3d; --danger:#b3261e;
+  --font-body:'Mukta',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --font-display:'Baloo 2','Mukta',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --hdr:112px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#161413; --surface:#211e1c; --surface2:#2b2724; --fg:#f3eee8; --muted:#a79e94; --line:#3a3531;
+    --accent:#d9442b; --accent-fg:#ffffff; --accent-soft:#3b1d17;
+    --turmeric:#f0b429; --turmeric-fg:#2a1d00; --occ:#3a2f10; --occ-line:#c9992a; --ok:#4cc27a; --danger:#ff8178;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#161413; --surface:#211e1c; --surface2:#2b2724; --fg:#f3eee8; --muted:#a79e94; --line:#3a3531;
+  --accent:#d9442b; --accent-fg:#ffffff; --accent-soft:#3b1d17;
+  --turmeric:#f0b429; --turmeric-fg:#2a1d00; --occ:#3a2f10; --occ-line:#c9992a; --ok:#4cc27a; --danger:#ff8178;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 var(--font-body);-webkit-text-size-adjust:100%}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--accent)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--turmeric);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+
+/* header */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20}
+.brandrow{background:var(--accent);color:var(--accent-fg)}
+.brandrow .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:10px}
+.brand h1{margin:0;font:800 1.45rem/1.1 var(--font-display);letter-spacing:.01em}
+.brand p{margin:2px 0 0;font-size:.85rem;opacity:.92}
+.daytotal{text-align:right;line-height:1.15}
+.daytotal b{display:block;font:700 1.25rem/1.1 var(--font-display)}
+.daytotal span{font-size:.78rem;opacity:.92}
+.tabs{background:var(--surface);border-bottom:1px solid var(--line)}
+.tabs .wrap{display:flex}
+.tab{flex:1;background:none;border:0;border-bottom:3px solid transparent;padding:12px 6px 9px;font-weight:700;color:var(--muted);min-height:48px}
+.tab[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent)}
+.notice{background:var(--accent-soft);color:var(--fg);font-size:.9rem;padding:8px 0}
+
+main{padding-block:16px 110px}
+
+/* table strip */
+.tables{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:8px;margin-bottom:12px}
+.tb{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;min-height:58px;padding:8px 10px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);text-align:left}
+.tb b{font:700 1rem/1.1 var(--font-display)}
+.tb span{font-size:.82rem;color:var(--muted)}
+.tb.occ{background:var(--occ);border-color:var(--occ-line)}
+.tb.occ span{color:var(--fg);font-weight:700}
+.tb[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.tb[aria-pressed="true"] span{color:var(--accent-fg);opacity:.92}
+
+/* order screen */
+.order{display:grid;grid-template-columns:1fr;gap:16px;align-items:start}
+.cats{display:flex;gap:8px;overflow-x:auto;padding-bottom:10px;margin-bottom:4px}
+.catbtn{flex:0 0 auto;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:7px 16px;font-weight:600;min-height:40px}
+.catbtn[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.card{position:relative;min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:8px;min-height:92px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);text-align:left}
+button.card:active{background:var(--accent-soft)}
+.card .nm{font-weight:700;line-height:1.2;overflow-wrap:anywhere;padding-right:26px}
+.card .pr{font:700 1.2rem/1 var(--font-display);color:var(--accent)}
+.qb{position:absolute;top:8px;right:8px;min-width:24px;height:24px;padding:0 6px;border-radius:999px;background:var(--turmeric);color:var(--turmeric-fg);font-weight:700;font-size:.85rem;display:grid;place-items:center}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{flex:1 1 auto;min-height:44px;border:1.5px solid var(--accent);background:var(--surface);color:var(--accent);border-radius:10px;font:700 1.05rem/1 var(--font-display);padding:6px 10px}
+.chip:active{background:var(--accent-soft)}
+.chip i{font-style:normal;margin-left:6px;background:var(--turmeric);color:var(--turmeric-fg);border-radius:999px;padding:1px 7px;font-size:.8rem}
+
+/* bill panel */
+.bill{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+.bill h2{margin:0;font:700 1.35rem/1.2 var(--font-display)}
+.bh{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.bh .sub{color:var(--muted);font-size:.85rem}
+.linkbtn{background:none;border:0;color:var(--muted);text-decoration:underline;padding:8px 4px;min-height:40px}
+.closebtn{display:none}
+.seg{display:flex;background:var(--surface2);border-radius:10px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:none;border-radius:8px;min-height:40px;font-weight:600;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.18)}
+.field{display:flex;flex-direction:column;gap:4px;min-width:0}
+.field>span{font-size:.78rem;color:var(--muted);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+input,select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 12px;min-width:0}
+.lines{list-style:none;margin:0 0 12px;padding:0;border-top:1px solid var(--line)}
+.line{display:grid;grid-template-columns:1fr auto 72px;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.ln{min-width:0}
+.lname{display:block;font-weight:700;overflow-wrap:anywhere}
+.lsub{font-size:.82rem;color:var(--muted)}
+.stepper{display:flex;align-items:center;gap:2px}
+.stepper button{width:40px;height:40px;border:1px solid var(--line);background:var(--surface2);border-radius:10px;font-size:1.25rem;font-weight:700;line-height:1}
+.stepper span{min-width:28px;text-align:center;font-weight:700}
+.lamt{text-align:right;font-weight:700}
+.empty{padding:22px 4px;color:var(--muted);text-align:center;border-bottom:1px solid var(--line)}
+.tot{display:grid;gap:6px;margin-bottom:12px}
+.trow{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.trow.disc input{width:110px;text-align:right}
+.grand{font:800 1.9rem/1 var(--font-display);color:var(--accent)}
+.grandrow{padding-top:10px;border-top:2px solid var(--fg)}
+.actions{display:grid;gap:8px;margin-top:14px}
+.actions2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{min-height:48px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);font-weight:700;padding:8px 16px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-size:1.1rem}
+.btn.danger{border-color:var(--danger);color:var(--danger)}
+.btn.sm{min-height:40px;padding:6px 12px;font-size:.92rem}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.printnote{margin:8px 0 0;color:var(--muted);font-size:.82rem}
+
+/* phone: bottom bar + sheet */
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:35;background:var(--surface);border-top:1px solid var(--line);padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+.bar .wrap{display:flex;align-items:center;gap:12px}
+.bar .info{flex:1;min-width:0;line-height:1.2}
+.bar .info span{display:block;color:var(--muted);font-size:.85rem}
+.bar .info b{font:800 1.4rem/1.1 var(--font-display)}
+.bar .btn{flex:0 0 auto}
+.scrim{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .2s}
+body:not(.on-order) .bar,body:not(.on-order) .scrim{display:none}
+@media (max-width:899px){
+  .bill{position:fixed;left:0;right:0;bottom:0;z-index:50;border-radius:18px 18px 0 0;max-height:90dvh;overflow-y:auto;overscroll-behavior:contain;
+    padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+    padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));
+    transform:translateY(105%);visibility:hidden;transition:transform .22s ease,visibility 0s linear .22s}
+  body.sheet-open .bill{transform:none;visibility:visible;transition:transform .22s ease,visibility 0s}
+  body.sheet-open .scrim{opacity:1;pointer-events:auto}
+  .closebtn{display:inline-block}
+}
+@media (min-width:900px){
+  .order{grid-template-columns:minmax(0,1fr) 380px}
+  .bill{position:sticky;top:calc(env(safe-area-inset-top,0px) + var(--hdr) + 12px);max-height:calc(100dvh - var(--hdr) - 36px);overflow-y:auto}
+  .bar,.scrim{display:none!important}
+  main{padding-bottom:40px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+}
+
+/* sales + menu screens */
+.head{display:flex;flex-wrap:wrap;gap:10px;align-items:end;justify-content:space-between;margin-bottom:14px}
+.head h2{margin:0;font:700 1.3rem/1.2 var(--font-display)}
+.head .field{width:190px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:18px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.tile span{display:block;color:var(--muted);font-size:.8rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.tile b{font:800 1.6rem/1.2 var(--font-display)}
+.tile.main b{color:var(--accent)}
+.cols{display:grid;grid-template-columns:1fr;gap:18px;align-items:start}
+.stack{display:grid;gap:18px;min-width:0}
+@media (min-width:900px){.cols{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}
+.panel h3{margin:0 0 10px;font:700 1.05rem/1.2 var(--font-display)}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{padding:8px 6px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.78rem;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+td.r,th.r{text-align:right}
+.blist{list-style:none;margin:0;padding:0}
+.brow{padding:12px 0;border-bottom:1px solid var(--line)}
+.brow:last-child{border-bottom:0}
+.brtop{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.brtop b{font-size:1.05rem}
+.brtop .amt{font:700 1.15rem/1 var(--font-display)}
+.brmeta{color:var(--muted);font-size:.86rem}
+.britems{margin:4px 0 8px;font-size:.95rem;overflow-wrap:anywhere}
+.brbtns{display:flex;gap:8px;flex-wrap:wrap}
+.pill{display:inline-block;border-radius:999px;padding:1px 9px;font-size:.78rem;font-weight:700;background:var(--surface2);color:var(--fg)}
+.pill.upi{background:var(--accent-soft);color:var(--accent)}
+.gh{margin:20px 0 8px;font:700 1rem/1.2 var(--font-display);color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+.mlist{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.mrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line)}
+.mrow:last-child{border-bottom:0}
+.mrow .mn{flex:1 1 180px;min-width:0;font-weight:700;overflow-wrap:anywhere}
+.mrow .mp{color:var(--accent);font-weight:700}
+.mrow .mb{display:flex;gap:8px}
+.mrow.editing{display:block;background:var(--surface2)}
+.ef{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:10px}
+.hint{color:var(--muted);font-size:.85rem;margin:0 0 10px}
+.err{color:var(--danger);font-weight:600;margin:8px 0 0;min-height:1.2em}
+.addform{margin-bottom:6px}
+.toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:60;background:var(--fg);color:var(--bg);padding:10px 18px;border-radius:999px;font-weight:600;max-width:90vw;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.3)}
+@media (min-width:900px){.toast{bottom:28px}}
+@media (prefers-reduced-motion:reduce){.bill,.scrim{transition:none!important}}
+.actions2 .btn{padding:8px 6px;font-size:.95rem}
+.actions3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.actions3 .btn{padding:8px 4px;font-size:.9rem}
+.tab{font-size:.95rem;padding-inline:2px}
+@media (max-width:420px){.tab{font-size:.84rem}}
+/* printer */
+#rcpt{display:none}
+#rcpt pre{margin:0;padding:2mm 3mm;font:9.4px/1.25 "Courier New",Courier,monospace;color:#000;background:#fff;white-space:pre}
+@media print{body.printing{background:#fff}body.printing>*:not(#rcpt){display:none!important}body.printing #rcpt{display:block}body.printing::before{display:none}}
+.pstat{margin:10px 0;font-weight:600}
+.prow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.or{text-align:center;color:var(--muted);font-size:.85rem}
+/* login */
+.login{position:fixed;inset:0;z-index:100;background:var(--bg);display:grid;place-items:center;padding:16px;overflow-y:auto}
+.lbox{width:100%;max-width:380px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px 20px;display:grid;gap:14px}
+.lbox h2{margin:0;font:800 1.6rem/1.1 var(--font-display);color:var(--accent)}
+.lbox p{margin:0;color:var(--muted)}
+.lbox .err{min-height:1.2em;margin:0}
+.lload{color:var(--muted);font-weight:600}
+</style>
+
+</head>
+<body>
+<div class="top">
+  <div class="brandrow"><div class="wrap">
+    <div class="brand"><h1 id="shopName">Vithucha Vakari</h1><p id="shopTag">Sp Misal &amp; Pavbhaji</p></div>
+    <div class="daytotal"><b class="num" id="hdrTotal">&#8377;0</b><span id="hdrSub">Today</span></div>
+  </div></div>
+  <nav class="tabs" role="tablist" aria-label="Sections"><div class="wrap">
+    <button class="tab" role="tab" data-act="tab" data-v="order" aria-selected="true">Tables</button>
+    <button class="tab" role="tab" data-act="tab" data-v="sales" aria-selected="false">Sales</button>
+    <button class="tab" role="tab" data-act="tab" data-v="exp" aria-selected="false">Expenses</button>
+    <button class="tab" role="tab" data-act="tab" data-v="menu" aria-selected="false">Menu items</button>
+  </div></nav>
+</div>
+<div class="notice" id="storeNotice" hidden><div class="wrap">Saving is blocked in this window, so bills will be lost when you close it. Open the page in a normal browser tab.</div></div>
+
+<main><div class="wrap" id="view"></div></main>
+
+<div class="scrim" id="scrim" data-act="closeSheet"></div>
+<div class="bar" id="bar"><div class="wrap"></div></div>
+<div class="toast" id="toast" hidden role="status"></div>
+<div class="login" id="login" hidden>
+  <form class="lbox" id="loginForm" autocomplete="on">
+    <h2>Vithucha Vakari</h2>
+    <p>Log in to open your bills.</p>
+    <button class="btn primary" type="button" id="gbtn">Continue with Google</button>
+    <p class="or">or log in with your ID</p>
+    <label class="field"><span>Login ID</span><input id="lid" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+    <label class="field"><span>Password</span><input id="lpw" name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary" id="lbtn" type="submit">Log in</button>
+    <p class="err" id="lerr" role="alert"></p>
+  </form>
+  <p class="lload" id="lload" hidden>Opening your bills...</p>
+</div>
+
+<script>
+/* ===== ONLINE LOGIN SETUP =====
+   Paste the two values from your Supabase project between the quotes.
+   Leave them empty to run without login (data stays in this browser only). */
+window.VV_CONFIG={url:"https://zjiahxofaykujgjjypve.supabase.co",key:"sb_publishable_s2aOuudfqBvm5q7iniF8vQ_uCy1JDKI"};
+</script>
+<script>
+(function(){
+"use strict";
+var KEY_MENU="vv_menu_v1", KEY_BILLS="vv_bills_v1", KEY_OPEN="vv_open_v1", KEY_PENDING="vv_pending_v1";
+var CFG=window.VV_CONFIG||{};
+var CLOUD=/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(String(CFG.url||"").trim())&&String(CFG.key||"").trim().length>30;
+var LOGIN_DOMAIN="@vvbilling.app";
+var SHOP="Vithucha Vakari",TAG="Sp Misal & Pavbhaji";
+var TABLES=6;
+var DEFAULT_MENU=[
+  {id:"sp-misal",name:"Sp Misal",cat:"Misal & Pavbhaji",v:[150]},
+  {id:"misal",name:"Regular Misal",cat:"Misal & Pavbhaji",v:[100]},
+  {id:"pavbhaji",name:"Pavbhaji",cat:"Misal & Pavbhaji",v:[100]},
+  {id:"poha",name:"Poha",cat:"Breakfast",v:[40]},
+  {id:"upma",name:"Upma",cat:"Breakfast",v:[40]},
+  {id:"tea",name:"Tea",cat:"Drinks",v:[20]},
+  {id:"coffee",name:"Coffee",cat:"Drinks",v:[25]},
+  {id:"bisleri",name:"Bisleri",cat:"Drinks",v:[10,20]},
+  {id:"cold",name:"Cold Drink",cat:"Drinks",v:[20,40]},
+  {id:"tak",name:"Tak",cat:"Drinks",v:[35]},
+  {id:"xpav",name:"Extra Pav Jodi",cat:"Sides",v:[10]},
+  {id:"bpav",name:"Butter Pav Jodi",cat:"Sides",v:[15]},
+  {id:"farsan",name:"Farsan Vati",cat:"Sides",v:[30]},
+  {id:"matki",name:"Matki Vati",cat:"Sides",v:[15]}
+];
+
+function $(s){return document.querySelector(s)}
+function fmt(n){n=Number(n);return (n<0?"-":"")+"₹"+Math.abs(n).toLocaleString("en-IN")}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function rawLoad(k,fb){try{var r=localStorage.getItem(k);return r?JSON.parse(r):fb}catch(e){return fb}}
+function rawSave(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
+function load(k,fb){return CLOUD?fb:rawLoad(k,fb)}
+function save(k,v){return CLOUD?true:rawSave(k,v)}
+function pad(n){return n<10?"0"+n:""+n}
+function dateStr(d){return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())}
+function uid(p){return p+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function longDate(s){var p=s.split("-");return new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}
+function timeStr(ts){return new Date(ts).toLocaleTimeString("en-IN",{hour:"numeric",minute:"2-digit"})}
+
+var storageOk=(function(){try{localStorage.setItem("vv_t","1");localStorage.removeItem("vv_t");return true}catch(e){return false}})();
+if(CLOUD)storageOk=true;
+var menu=load(KEY_MENU,null);
+if(!Array.isArray(menu)||!menu.length||!menu.every(function(m){return m&&m.id&&m.name&&Array.isArray(m.v)})){menu=JSON.parse(JSON.stringify(DEFAULT_MENU))}
+var bills=load(KEY_BILLS,[]);
+if(!Array.isArray(bills))bills=[];
+/* Expenses are saved in the same online table as bills, marked kind:"expense", so no extra database setup is needed. */
+var DEFAULT_CATS=["Pav","Milk","Gas","Farsan","Vegetables","Kirana","Franchise","Rent","Light bill","Salary","Bisleri","Ice cream","Cold drinks","Extra"];
+var KEY_EXP="vv_exp_v1",KEY_CATS="vv_expcats_v1";
+var expenses=load(KEY_EXP,[]);if(!Array.isArray(expenses))expenses=[];
+var KEY_SHOP="vv_shop_v1";
+var shopCfg=load(KEY_SHOP,null);if(shopCfg&&shopCfg.name){SHOP=String(shopCfg.name);TAG=String(shopCfg.tag||"")}
+var expCats=load(KEY_CATS,null);if(!Array.isArray(expCats)||!expCats.length)expCats=DEFAULT_CATS.slice();
+
+/* ---------- tables ---------- */
+function tableKeys(){var k=[];for(var i=1;i<=TABLES;i++)k.push(String(i));k.push("P");return k}
+function tl(k){return k==="P"?"Parcel":"Table "+k}
+function emptyOrder(){return {cart:[],disc:0,pay:"Cash",phone:""}}
+var orders=load(KEY_OPEN,{});
+if(!orders||typeof orders!=="object"||Array.isArray(orders))orders={};
+function normOrder(o){
+  if(!o||!Array.isArray(o.cart))return emptyOrder();
+  o.cart=o.cart.filter(function(l){return l&&l.k&&l.id&&l.name&&l.p>0&&l.qty>0});
+  o.disc=Math.max(0,Math.floor(+o.disc||0));o.pay=o.pay==="UPI"?"UPI":"Cash";
+  o.phone=String(o.phone||"").replace(/[^0-9+ ]/g,"").slice(0,16);
+  return o;
+}
+function validMenu(m){return Array.isArray(m)&&m.length>0&&m.every(function(x){return x&&x.id&&x.name&&Array.isArray(x.v)})}
+tableKeys().forEach(function(k){orders[k]=normOrder(orders[k])});
+
+var S={tab:"order",tbl:"1",cat:"All",date:dateStr(new Date()),edate:dateStr(new Date()),epay:"Cash",ecat:"",eamt:"",edesc:"",editId:null,confirm:null,toastT:null};
+function O(){return orders[S.tbl]}
+function persistMenu(){save(KEY_MENU,menu);schedKv()}
+function persistBills(){save(KEY_BILLS,bills)}
+function persistOpen(){save(KEY_OPEN,orders);schedKv()}
+function persistExp(){save(KEY_EXP,expenses)}
+function persistCats(){save(KEY_CATS,expCats);schedKv()}
+function persistShop(){save(KEY_SHOP,{name:SHOP,tag:TAG});schedKv()}
+function applyShop(){
+  var a=$("#shopName"),b=$("#shopTag");
+  if(a&&a.textContent!==SHOP)a.textContent=SHOP;
+  if(b&&b.textContent!==TAG)b.textContent=TAG;
+  var t=SHOP+" Billing";if(document.title!==t)document.title=t;
+}
+function cats(){var out=[];menu.forEach(function(m){if(out.indexOf(m.cat)<0)out.push(m.cat)});return out}
+function itemById(id){for(var i=0;i<menu.length;i++)if(menu[i].id===id)return menu[i];return null}
+function today(){return dateStr(new Date())}
+function billTable(b){return b.table?tl(b.table):(b.type==="Parcel"?"Parcel":"Dine-in")}
+
+/* ---------- money ---------- */
+function totalsOf(o){
+  var sub=o.cart.reduce(function(a,l){return a+l.p*l.qty},0);
+  var d=Math.min(Math.max(Math.floor(+o.disc||0),0),sub);
+  return {sub:sub,d:d,total:sub-d};
+}
+function itemCount(o){return o.cart.reduce(function(a,l){return a+l.qty},0)}
+function nextNo(){var t=today();var m=0;bills.forEach(function(b){if(b.date===t&&b.no>m)m=b.no});return m+1}
+
+/* ---------- printing (ESC/POS) ---------- */
+var canPrint=true;
+var PKEY="vv_printer_v1";
+var P=rawLoad(PKEY,null);if(!P||typeof P!=="object")P={};
+P.w=P.w===80?80:58;
+if(["ble","serial","rawbt","browser"].indexOf(P.m)<0)P.m=(navigator.bluetooth?"ble":"browser");
+function savePrinter(){rawSave(PKEY,P)}
+function cols(){return P.w===80?48:32}
+function ascii(s){return String(s).replace(/[  ]/g," ").replace(/₹/g,"Rs ").replace(/[^\x20-\x7E]/g,"?")}
+function dup(ch,n){return n>0?new Array(n+1).join(ch):""}
+function two(l,r,w){
+  l=ascii(l);r=ascii(r);var sp=w-l.length-r.length;
+  if(sp<1){l=l.slice(0,Math.max(1,w-r.length-1));sp=Math.max(1,w-l.length-r.length)}
+  return l+dup(" ",sp)+r;
+}
+function wrapTxt(s,w){
+  s=ascii(s);var out=[],cur="";
+  s.split(" ").forEach(function(word){
+    while(word.length>w){if(cur){out.push(cur);cur=""}out.push(word.slice(0,w));word=word.slice(w)}
+    if(!cur)cur=word;else if((cur+" "+word).length<=w)cur+=" "+word;else{out.push(cur);cur=word}
+  });
+  if(cur)out.push(cur);
+  return out.length?out:[""];
+}
+var MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function dtStr(ts){var d=new Date(ts);var h=d.getHours(),ap=h>=12?"PM":"AM";h=h%12||12;return d.getDate()+" "+MON[d.getMonth()]+" "+d.getFullYear()+" "+h+":"+pad(d.getMinutes())+" "+ap}
+function rcpt(b,esc){
+  var w=cols(),rule=dup("-",w),L=[];
+  var sn=ascii(SHOP);
+  if(sn.length<=Math.floor(w/2))L.push({t:sn,a:"c",s:"big"});
+  else wrapTxt(sn,w).forEach(function(x){L.push({t:x,a:"c",s:"b"})});
+  if(TAG)L.push({t:ascii(TAG),a:"c"});
+  L.push({t:rule});
+  L.push({t:two("Bill #"+b.no,dtStr(b.ts),w)});
+  L.push({t:two(billTable(b),b.pay,w)});
+  L.push({t:rule});
+  b.lines.forEach(function(l){
+    wrapTxt(l.name,w).forEach(function(x){L.push({t:x})});
+    L.push({t:two("  "+l.qty+" x "+l.p,String(l.qty*l.p),w)});
+  });
+  L.push({t:rule});
+  if(b.disc){L.push({t:two("Subtotal",String(b.sub),w)});L.push({t:two("Discount","-"+b.disc,w)})}
+  L.push({t:two("TOTAL","Rs "+b.total,esc?Math.floor(w/2):w),s:"big"});
+  L.push({t:rule});
+  L.push({t:"Thank you! Visit again",a:"c"});
+  return L;
+}
+function escpos(b){
+  var out=[0x1B,0x40];
+  rcpt(b,true).forEach(function(l){
+    out.push(0x1B,0x61,l.a==="c"?1:0,0x1B,0x45,l.s?1:0,0x1D,0x21,l.s==="big"?0x11:0);
+    var t=ascii(l.t);for(var i=0;i<t.length;i++)out.push(t.charCodeAt(i)&0x7F);
+    out.push(0x0A);
+  });
+  out.push(0x1D,0x21,0x00,0x1B,0x45,0x00,0x1B,0x61,0x00,0x1B,0x64,0x04,0x1D,0x56,0x42,0x00);
+  return new Uint8Array(out);
+}
+function plainHtml(b){
+  var w=cols();
+  return rcpt(b,false).map(function(l){
+    var t=l.t;if(l.a==="c"&&t.length<w)t=dup(" ",Math.floor((w-t.length)/2))+t;
+    t=t.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+    return l.s==="big"?"<b>"+t+"</b>":t;
+  }).join("\n");
+}
+function delay(ms){return new Promise(function(r){setTimeout(r,ms)})}
+function withTimeout(p,ms){return Promise.race([p,new Promise(function(_,rej){setTimeout(function(){rej({name:"Timeout"})},ms)})])}
+
+/* Bluetooth LE */
+var SERVICES=[0x18f0,0xff00,0xffe0,0xffe5,0xfff0,0xae30,0xfee7,"e7810a71-73ae-499d-8c15-faa9aef0c3f2","49535343-fe7d-4ae5-8fa9-9fafd205e455","6e400001-b5a3-f393-89e9-0cc6ee2c0cb3"];
+var ble={dev:null,chr:null};
+function bleFindChar(server){
+  return server.getPrimaryServices().then(function(svcs){
+    var chain=Promise.resolve(null);
+    svcs.forEach(function(s){
+      chain=chain.then(function(found){
+        if(found)return found;
+        return s.getCharacteristics().then(function(cs){
+          for(var i=0;i<cs.length;i++){var pr=cs[i].properties;if(pr.writeWithoutResponse||pr.write)return cs[i]}
+          return null;
+        },function(){return null});
+      });
+    });
+    return chain;
+  });
+}
+function bleConnect(pick){
+  if(!navigator.bluetooth)return Promise.reject({message:"nobt"});
+  if(!pick&&ble.chr&&ble.dev&&ble.dev.gatt.connected)return Promise.resolve();
+  if(pick&&ble.dev&&ble.dev.gatt.connected){try{ble.dev.gatt.disconnect()}catch(e){}}
+  var get=Promise.resolve(null);
+  if(!pick&&ble.dev)get=Promise.resolve(ble.dev);
+  else if(!pick&&P.bid&&navigator.bluetooth.getDevices){
+    get=navigator.bluetooth.getDevices().then(function(ds){return ds.filter(function(d){return d.id===P.bid})[0]||null},function(){return null});
+  }
+  return get.then(function(d){
+    return d||navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SERVICES});
+  }).then(function(d){
+    ble.dev=d;P.bid=d.id;P.bname=d.name||"Printer";savePrinter();
+    d.addEventListener("gattserverdisconnected",function(){ble.chr=null});
+    return withTimeout(d.gatt.connect(),12000);
+  }).then(bleFindChar).then(function(c){
+    if(!c)throw {message:"nochar"};
+    ble.chr=c;
+  });
+}
+function bleEnsure(pick){
+  return bleConnect(pick).catch(function(e){
+    if(pick||(e&&(e.name==="NotFoundError"||e.message==="nobt"||e.message==="nochar")))throw e;
+    ble.dev=null;ble.chr=null;
+    return bleConnect(true);
+  });
+}
+function bleSend(bytes){
+  var c=ble.chr,wr=!!c.properties.writeWithoutResponse,i=0,N=20;
+  function next(){
+    if(i>=bytes.length)return Promise.resolve();
+    var part=bytes.slice(i,i+N);i+=N;
+    var pr=wr?c.writeValueWithoutResponse(part):c.writeValue(part);
+    return pr.then(function(){return delay(15)}).then(next);
+  }
+  return next();
+}
+
+/* PC serial port (Bluetooth printer paired in Windows shows up as a COM port) */
+var ser={port:null};
+function serialPort(pick){
+  if(!navigator.serial)return Promise.reject({message:"nobt"});
+  if(!pick&&ser.port)return Promise.resolve(ser.port);
+  var get=pick?navigator.serial.requestPort():navigator.serial.getPorts().then(function(ps){return ps.length?ps[0]:navigator.serial.requestPort()});
+  return get.then(function(p){ser.port=p;return p});
+}
+function serialSend(bytes){
+  return serialPort(false).then(function(p){
+    var op=p.writable?Promise.resolve():p.open({baudRate:9600});
+    return op.then(function(){
+      var w=p.writable.getWriter();
+      return w.write(bytes).then(function(){w.releaseLock()},function(e){w.releaseLock();throw e});
+    });
+  });
+}
+
+/* RawBT (Android app) and normal print window */
+function rawbtSend(bytes){
+  var s="";for(var i=0;i<bytes.length;i++)s+=String.fromCharCode(bytes[i]);
+  window.location.href="rawbt:base64,"+btoa(s);
+  return Promise.resolve();
+}
+function browserPrint(b){
+  var el=document.getElementById("rcpt");
+  if(!el){el=document.createElement("div");el.id="rcpt";document.body.appendChild(el)}
+  el.innerHTML="<pre>"+plainHtml(b)+"</pre>";
+  var st=document.getElementById("pgstyle");
+  if(!st){st=document.createElement("style");st.id="pgstyle";document.head.appendChild(st)}
+  st.textContent="@page{size:"+P.w+"mm auto;margin:0}";
+  document.body.classList.add("printing");
+  window.addEventListener("afterprint",function(){document.body.classList.remove("printing")},{once:true});
+  window.print();
+  return Promise.resolve();
+}
+function printErr(e){
+  var n=e&&e.name,m=String(e&&e.message||"");
+  if(n==="NotFoundError")toast("No printer selected.");
+  else if(m==="nobt"||n==="TypeError")toast("This browser cannot use that option. Use Chrome on Android or PC.");
+  else if(n==="SecurityError")toast("Tap Connect printer in Menu items first.");
+  else if(m==="nochar")toast("This printer cannot be used over Bluetooth LE. Try PC port or RawBT.");
+  else if(n==="Timeout")toast("Printer not found. Switch it on and keep it close.");
+  else toast("Could not print. Switch the printer on, keep it close and try again.");
+  if(P.m==="ble")ble.chr=null;
+}
+function printLabel(){
+  if(P.m==="ble")return "the Bluetooth printer"+(P.bname?" ("+P.bname+")":"");
+  if(P.m==="serial")return "the PC port printer";
+  if(P.m==="rawbt")return "the RawBT app";
+  return "the normal print window";
+}
+function printBill(b){
+  var m=P.m,job;
+  if(m==="browser")job=browserPrint(b);
+  else if(m==="rawbt")job=rawbtSend(escpos(b));
+  else if(m==="serial")job=serialSend(escpos(b));
+  else job=bleEnsure(false).then(function(){return bleSend(escpos(b))});
+  return job.then(function(){if(m!=="browser")toast("Sent to printer")},printErr);
+}
+function connectPrinter(){
+  var job=P.m==="serial"?serialPort(true):bleEnsure(true);
+  job.then(function(){
+    toast("Printer connected");
+    if(S.tab==="menu")renderMenuTab();
+  },printErr);
+}
+function sampleBill(){
+  return {no:1,ts:Date.now(),type:"Dine-in",table:"2",pay:"Cash",lines:[{name:"Sp Misal",p:150,qty:2},{name:"Tea",p:20,qty:1}],sub:320,disc:0,total:320};
+}
+function printBtn(act,id,cls){return '<button class="btn '+cls+'" data-act="'+act+'" data-id="'+id+'">Print</button>'}
+function printerHtml(){
+  var segM=[["ble","Bluetooth"],["serial","PC port"],["rawbt","RawBT"],["browser","Browser"]].map(function(x){
+    return '<button data-act="pm" data-v="'+x[0]+'" aria-pressed="'+(P.m===x[0])+'">'+x[1]+'</button>';
+  }).join("");
+  var segW=[58,80].map(function(w){return '<button data-act="pw" data-v="'+w+'" aria-pressed="'+(P.w===w)+'">'+w+' mm</button>'}).join("");
+  var hint={
+    ble:"For small Bluetooth thermal printers. Works in Chrome on Android and on a PC. It does not work on iPhone. If your printer is not listed, try PC port or RawBT.",
+    serial:"For a printer paired in Windows Bluetooth settings that appears as a COM port. Chrome or Edge on a PC only.",
+    rawbt:"Android only. Install the free RawBT app, pair your printer inside it, and bills print through it.",
+    browser:"Uses the normal print window. Works with any printer installed on your PC."
+  }[P.m];
+  var stat="";
+  if(P.m==="ble")stat=(ble.chr&&ble.dev&&ble.dev.gatt.connected)?"Connected to "+(P.bname||"printer"):(P.bname?"Last used: "+P.bname+". It reconnects when you print.":"No printer connected yet.");
+  else if(P.m==="serial")stat=ser.port?"Port selected.":"No port selected yet.";
+  var conn=(P.m==="ble"||P.m==="serial")?'<button class="btn" data-act="pconn">Connect printer</button>':'';
+  return '<section class="panel" style="margin-top:22px"><h3>Printer</h3>'
+    +'<div class="field"><span>Connection</span><div class="seg" role="group" aria-label="Printer connection">'+segM+'</div></div>'
+    +'<div class="field" style="margin-top:10px"><span>Paper width</span><div class="seg" role="group" aria-label="Paper width">'+segW+'</div></div>'
+    +(stat?'<p class="pstat">'+esc(stat)+'</p>':'')
+    +'<p class="hint" style="margin-top:10px">'+esc(hint)+'</p>'
+    +'<div class="prow">'+conn+'<button class="btn" data-act="ptest">Test print</button></div></section>';
+}
+
+/* ---------- toast + copy ---------- */
+function toast(msg){var el=$("#toast");el.textContent=msg;el.hidden=false;clearTimeout(S.toastT);S.toastT=setTimeout(function(){el.hidden=true},2600)}
+function copyText(t){
+  function fallback(){
+    var ta=document.createElement("textarea");ta.value=t;ta.setAttribute("readonly","");ta.style.cssText="position:fixed;top:0;left:0;opacity:0";
+    document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}
+    document.body.removeChild(ta);toast(ok?"Copied":"Could not copy")
+  }
+  try{navigator.clipboard.writeText(t).then(function(){toast("Copied")},fallback)}catch(e){fallback()}
+}
+function billText(b){
+  var out=[SHOP,"Bill #"+b.no+" · "+new Date(b.ts).toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"}),
+    billTable(b),"------------------------"];
+  b.lines.forEach(function(l){out.push(l.qty+" x "+l.name+" @"+l.p+" = "+l.p*l.qty)});
+  out.push("------------------------");
+  if(b.disc)out.push("Subtotal "+b.sub,"Discount -"+b.disc);
+  out.push("Total "+fmt(b.total),"Paid by "+b.pay,"Thank you!");
+  return out.join("\n")
+}
+
+/* ---------- header ---------- */
+function updateHdr(){
+  applyShop();
+  var t=today();var tb=bills.filter(function(b){return b.date===t});
+  var sum=tb.reduce(function(a,b){return a+b.total},0);
+  $("#hdrTotal").textContent=fmt(sum);
+  $("#hdrSub").textContent="Today · "+tb.length+(tb.length===1?" bill":" bills");
+  if(!CLOUD)$("#storeNotice").hidden=storageOk;
+}
+
+/* ---------- order screen ---------- */
+function mountOrder(){
+  $("#view").innerHTML='<div class="order"><section aria-label="Menu"><div class="tables" id="tables" role="group" aria-label="Tables"></div><div class="cats" id="cats"></div><div class="grid" id="grid"></div></section><aside class="bill" id="bill" aria-label="Current bill"></aside></div>';
+  renderAll();
+}
+function renderAll(){renderTables();renderCats();renderGrid();renderBill();renderBar()}
+function renderTables(){
+  var el=$("#tables");if(!el)return;
+  el.innerHTML=tableKeys().map(function(k){
+    var o=orders[k];var occ=o.cart.length>0;
+    return '<button class="tb'+(occ?' occ':'')+'" data-act="table" data-v="'+k+'" aria-pressed="'+(S.tbl===k)+'"><b>'+tl(k)+'</b><span class="num">'+(occ?fmt(totalsOf(o).total):'Free')+'</span></button>';
+  }).join("");
+}
+function renderCats(){
+  var all=["All"].concat(cats());
+  $("#cats").innerHTML=all.map(function(c){return '<button class="catbtn" data-act="cat" data-v="'+esc(c)+'" aria-pressed="'+(S.cat===c)+'">'+esc(c)+'</button>'}).join("");
+}
+function qtyFor(id,p){return O().cart.reduce(function(a,l){return a+(l.id===id&&(p==null||l.p===p)?l.qty:0)},0)}
+function renderGrid(){
+  var list=menu.filter(function(m){return S.cat==="All"||m.cat===S.cat});
+  $("#grid").innerHTML=list.map(function(m){
+    if(m.v.length===1){
+      var q=qtyFor(m.id,null);
+      return '<button class="card" data-act="add" data-id="'+m.id+'" data-p="'+m.v[0]+'"><span class="nm">'+esc(m.name)+'</span><span class="pr num">'+fmt(m.v[0])+'</span>'+(q?'<span class="qb">'+q+'</span>':'')+'</button>';
+    }
+    return '<div class="card"><span class="nm">'+esc(m.name)+'</span><div class="chips">'+m.v.map(function(p){
+      var q=qtyFor(m.id,p);
+      return '<button class="chip num" data-act="add" data-id="'+m.id+'" data-p="'+p+'">'+fmt(p)+(q?'<i>×'+q+'</i>':'')+'</button>';
+    }).join("")+'</div></div>';
+  }).join("");
+}
+function renderBar(){
+  var o=O();var t=totalsOf(o);var n=itemCount(o);
+  $("#bar .wrap").innerHTML='<div class="info"><span>'+tl(S.tbl)+' · '+(n?n+(n===1?" item":" items"):"no items yet")+'</span><b class="num">'+fmt(t.total)+'</b></div><button class="btn primary" data-act="openSheet">View bill</button>';
+}
+function renderBill(){
+  var el=$("#bill");if(!el)return;
+  var o=O();var t=totalsOf(o);
+  var has=o.cart.length>0;
+  var lines=has?o.cart.map(function(l){
+    return '<li class="line"><div class="ln"><span class="lname">'+esc(l.name)+'</span><span class="lsub num">'+fmt(l.p)+' each</span></div>'
+      +'<div class="stepper"><button data-act="dec" data-k="'+esc(l.k)+'" aria-label="One less '+esc(l.name)+'">−</button><span class="num">'+l.qty+'</span><button data-act="inc" data-k="'+esc(l.k)+'" aria-label="One more '+esc(l.name)+'">+</button></div>'
+      +'<div class="lamt num">'+fmt(l.p*l.qty)+'</div></li>';
+  }).join(""):'<li class="empty">Tap an item to add it to '+tl(S.tbl)+'.</li>';
+  var dis=has?'':' disabled';
+  var actions='<div class="actions2"><button class="btn primary" data-act="saveWa"'+dis+'>Save &amp; WhatsApp</button><button class="btn" data-act="saveSms"'+dis+'>Save &amp; SMS</button></div><div class="actions3"><button class="btn" data-act="save"'+dis+'>Save only</button><button class="btn" data-act="savePrint"'+dis+'>Save &amp; print</button><button class="btn" data-act="copyDraft"'+dis+'>Copy text</button></div>';
+  el.innerHTML=
+    '<div class="bh"><div><h2>'+tl(S.tbl)+'</h2><span class="sub">Bill #'+nextNo()+' · '+longDate(today())+'</span></div><div>'
+    +(has?'<button class="linkbtn" data-act="clear">Clear</button>':'')
+    +'<button class="linkbtn closebtn" data-act="closeSheet">Close</button></div></div>'
+    +'<ul class="lines">'+lines+'</ul>'
+    +'<div class="tot"><div class="trow"><span>Subtotal</span><b class="num" id="tSub">'+fmt(t.sub)+'</b></div>'
+    +'<div class="trow disc"><label for="discIn">Discount (₹)</label><input id="discIn" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="'+(o.disc?esc(o.disc):'')+'"></div>'
+    +'<div class="trow grandrow"><span>Total</span><span class="grand num" id="tTot">'+fmt(t.total)+'</span></div></div>'
+    +'<label class="field" style="margin-bottom:12px"><span>Customer mobile (for WhatsApp / SMS)</span><input id="custIn" type="tel" inputmode="tel" autocomplete="off" maxlength="16" placeholder="10-digit number" value="'+esc(o.phone||"")+'"></label>'
+    +'<div class="field"><span>Payment</span><div class="seg" role="group" aria-label="Payment mode">'
+    +'<button data-act="pay" data-v="Cash" aria-pressed="'+(o.pay==="Cash")+'">Cash</button><button data-act="pay" data-v="UPI" aria-pressed="'+(o.pay==="UPI")+'">UPI</button></div></div>'
+    +'<div class="actions">'+actions+'</div>'
+    +'<p class="printnote">WhatsApp and SMS open with the bill typed in. Tap Send there. Print uses the printer set in Menu items.</p>';
+}
+function updateTotalsOnly(){
+  var t=totalsOf(O());
+  var a=$("#tSub"),b=$("#tTot");if(a)a.textContent=fmt(t.sub);if(b)b.textContent=fmt(t.total);
+  renderBar();renderTables();persistOpen();
+}
+function refreshOrder(){persistOpen();renderTables();renderGrid();renderBill();renderBar()}
+function addLine(id,p){
+  var it=itemById(id);if(!it)return;
+  var o=O();var k=id+"|"+p;
+  var f=o.cart.filter(function(l){return l.k===k})[0];
+  if(f)f.qty++;else o.cart.push({k:k,id:id,name:it.name,p:p,qty:1});
+  refreshOrder();
+}
+function changeQty(k,d){
+  var o=O();
+  for(var i=0;i<o.cart.length;i++){if(o.cart[i].k===k){o.cart[i].qty+=d;if(o.cart[i].qty<=0)o.cart.splice(i,1);break}}
+  if(!o.cart.length)o.disc=0;
+  refreshOrder();
+}
+function currentBill(){
+  var o=O();var t=totalsOf(o);
+  return {id:uid("b"),date:today(),ts:Date.now(),no:nextNo(),type:S.tbl==="P"?"Parcel":"Dine-in",table:S.tbl,pay:o.pay,phone:cleanPhone(o.phone),
+    lines:o.cart.map(function(l){return {name:l.name,p:l.p,qty:l.qty}}),sub:t.sub,disc:t.d,total:t.total};
+}
+function cleanPhone(s){
+  var d=String(s||"").replace(/\D/g,"");
+  if(d.length===12&&d.indexOf("91")===0)d=d.slice(2);
+  else if(d.length===11&&d.charAt(0)==="0")d=d.slice(1);
+  return /^[6-9]\d{9}$/.test(d)?d:"";
+}
+function smsText(b){
+  var out=[SHOP,"Bill #"+b.no+" - "+dtStr(b.ts),billTable(b)];
+  b.lines.forEach(function(l){out.push(l.qty+" x "+l.name+" @"+l.p+" = "+l.qty*l.p)});
+  if(b.disc)out.push("Subtotal "+b.sub,"Discount -"+b.disc);
+  out.push("Total Rs "+b.total+" ("+b.pay+")","Thank you! Visit again");
+  return ascii(out.join("\n"));
+}
+function waText(b){
+  var out=["*"+SHOP+"*","Bill #"+b.no+" - "+dtStr(b.ts),billTable(b),""];
+  b.lines.forEach(function(l){out.push(l.qty+" x "+l.name+" @"+l.p+" = "+fmt(l.qty*l.p))});
+  if(b.disc)out.push("Subtotal "+fmt(b.sub),"Discount -"+fmt(b.disc));
+  out.push("","*Total "+fmt(b.total)+"* ("+b.pay+")","Thank you! Visit again");
+  return out.join("\n");
+}
+function sendWa(b){
+  var ph=cleanPhone(b.phone);
+  if(!ph){toast("No valid mobile number on this bill.");return}
+  var a=document.createElement("a");
+  a.href="https://wa.me/91"+ph+"?text="+encodeURIComponent(waText(b));
+  a.target="_blank";a.rel="noopener";
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  toast("Opening WhatsApp. Tap Send there.");
+}
+function sendSms(b){
+  var ph=cleanPhone(b.phone);
+  if(!ph){toast("No valid mobile number on this bill.");return}
+  var a=document.createElement("a");
+  a.href="sms:+91"+ph+"?&body="+encodeURIComponent(smsText(b));
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  toast("Opening messages. Tap Send there.");
+}
+function saveBill(print,sms,wa){
+  var o=O();if(!o.cart.length)return;
+  var b=currentBill();bills.push(b);persistBills();queueOp({t:"add",bill:b});
+  orders[S.tbl]=emptyOrder();
+  closeSheet();
+  refreshOrder();updateHdr();
+  toast(tl(b.table)+" bill #"+b.no+" saved · "+fmt(b.total));
+  if(wa)sendWa(b);
+  else if(sms)sendSms(b);
+  else if(print)printBill(b);
+}
+function openSheet(){document.body.classList.add("sheet-open")}
+function closeSheet(){document.body.classList.remove("sheet-open")}
+
+/* ---------- sales screen ---------- */
+function aggregate(day){
+  var map={},order=[];
+  day.forEach(function(b){b.lines.forEach(function(l){var k=l.name+"|"+l.p;if(!map[k]){map[k]={name:l.name,p:l.p,qty:0,amt:0};order.push(k)}map[k].qty+=l.qty;map[k].amt+=l.qty*l.p})});
+  return order.map(function(k){return map[k]}).sort(function(a,b){return b.qty-a.qty});
+}
+function byTable(day){
+  var map={};
+  day.forEach(function(b){var k=b.table||("x:"+(b.type||"Dine-in"));if(!map[k])map[k]={label:billTable(b),key:b.table||"",n:0,amt:0};map[k].n++;map[k].amt+=b.total});
+  var out=[];
+  tableKeys().forEach(function(k){if(map[k]){out.push(map[k]);delete map[k]}});
+  Object.keys(map).forEach(function(k){out.push(map[k])});
+  return out;
+}
+function renderSales(){
+  var day=bills.filter(function(b){return b.date===S.date}).sort(function(a,b){return b.ts-a.ts});
+  var total=day.reduce(function(a,b){return a+b.total},0);
+  var cash=day.filter(function(b){return b.pay==="Cash"}).reduce(function(a,b){return a+b.total},0);
+  var upi=total-cash;
+  var ex=expsOn(S.date),eTot=sumBy(ex),eCash=sumBy(ex,"Cash"),eUpi=sumBy(ex,"UPI");
+  var cm={},co=[];
+  ex.forEach(function(e){if(!cm[e.cat]){cm[e.cat]={cash:0,upi:0};co.push(e.cat)}cm[e.cat][e.pay==="UPI"?"upi":"cash"]+=e.amt});
+  var expRows=co.length?co.map(function(c){return '<tr><td>'+esc(c)+'</td><td class="r num">'+fmt(cm[c].cash)+'</td><td class="r num">'+fmt(cm[c].upi)+'</td><td class="r num">'+fmt(cm[c].cash+cm[c].upi)+'</td></tr>'}).join(""):'<tr><td colspan="4" style="color:var(--muted)">No expenses on this date.</td></tr>';
+  var expPanel='<section class="panel"><h3>Expenses</h3><div class="tablewrap"><table><thead><tr><th>Category</th><th class="r">Cash</th><th class="r">UPI</th><th class="r">Total</th></tr></thead><tbody>'+expRows+'</tbody></table></div></section>';
+  var items=aggregate(day);
+  var itemRows=items.length?items.map(function(r){return '<tr><td>'+esc(r.name)+' <span class="pill num">'+fmt(r.p)+'</span></td><td class="r num">'+r.qty+'</td><td class="r num">'+fmt(r.amt)+'</td></tr>'}).join(""):'<tr><td colspan="3" style="color:var(--muted)">No sales on this date.</td></tr>';
+  var tRows=byTable(day);
+  var tableRows=tRows.length?tRows.map(function(r){return '<tr><td>'+esc(r.label)+'</td><td class="r num">'+r.n+'</td><td class="r num">'+fmt(r.amt)+'</td></tr>'}).join(""):'<tr><td colspan="3" style="color:var(--muted)">No sales on this date.</td></tr>';
+  var billRows=day.length?day.map(function(b){
+    var conf=S.confirm==="bill:"+b.id;
+    return '<li class="brow"><div class="brtop"><b>'+esc(billTable(b))+' · #'+b.no+' <span class="pill'+(b.pay==="UPI"?' upi':'')+'">'+esc(b.pay)+'</span></b><span class="amt num">'+fmt(b.total)+'</span></div>'
+      +'<div class="brmeta">'+timeStr(b.ts)+(b.phone?' · '+esc(b.phone):'')+(b.disc?' · Discount '+fmt(b.disc):'')+'</div>'
+      +'<div class="britems">'+b.lines.map(function(l){return l.qty+' × '+esc(l.name)+(l.p?' ('+l.p+')':'')}).join(", ")+'</div>'
+      +'<div class="brbtns">'+printBtn("billPrint",b.id,"sm")+'<button class="btn sm" data-act="billSms" data-id="'+b.id+'">SMS</button><button class="btn sm" data-act="billWa" data-id="'+b.id+'">WhatsApp</button>'+'<button class="btn sm" data-act="billCopy" data-id="'+b.id+'">Copy</button>'
+      +(conf?'<button class="btn sm danger" data-act="billDelYes" data-id="'+b.id+'">Tap again to delete</button><button class="btn sm" data-act="cancelConfirm">Keep</button>':'<button class="btn sm danger" data-act="billDel" data-id="'+b.id+'">Delete</button>')
+      +'</div></li>';
+  }).join(""):'<li class="brow" style="color:var(--muted)">No bills on this date.</li>';
+  $("#view").innerHTML=
+    '<div class="head"><h2>Sales</h2><label class="field"><span>Date</span><input type="date" id="dateIn" value="'+esc(S.date)+'" max="'+today()+'"></label></div>'
+    +'<div class="tiles"><div class="tile main"><span>Total sales</span><b class="num">'+fmt(total)+'</b></div><div class="tile"><span>Bills</span><b class="num">'+day.length+'</b></div><div class="tile"><span>Cash sales</span><b class="num">'+fmt(cash)+'</b></div><div class="tile"><span>UPI sales</span><b class="num">'+fmt(upi)+'</b></div></div>'
+    +'<div class="tiles"><div class="tile"><span>Expenses</span><b class="num">'+fmt(eTot)+'</b></div><div class="tile main"><span>Net (sales - expenses)</span><b class="num">'+fmt(total-eTot)+'</b></div><div class="tile"><span>Cash left</span><b class="num">'+fmt(cash-eCash)+'</b></div><div class="tile"><span>UPI left</span><b class="num">'+fmt(upi-eUpi)+'</b></div></div>'
+    +'<div class="cols"><div class="stack">'
+    +'<section class="panel"><h3>By table</h3><div class="tablewrap"><table><thead><tr><th>Table</th><th class="r">Bills</th><th class="r">Amount</th></tr></thead><tbody>'+tableRows+'</tbody></table></div></section>'
+    +expPanel+'<section class="panel"><h3>Items sold</h3><div class="tablewrap"><table><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Amount</th></tr></thead><tbody>'+itemRows+'</tbody></table></div>'
+    +'<div style="margin-top:12px"><button class="btn sm" data-act="dayCopy"'+(day.length?'':' disabled')+'>Copy day summary</button></div></section></div>'
+    +'<section class="panel"><h3>Bills</h3><ul class="blist">'+billRows+'</ul></section></div>';
+}
+function daySummary(){
+  var day=bills.filter(function(b){return b.date===S.date});
+  var total=day.reduce(function(a,b){return a+b.total},0);
+  var cash=day.filter(function(b){return b.pay==="Cash"}).reduce(function(a,b){return a+b.total},0);
+  var out=[SHOP+" - Sales "+longDate(S.date),"Bills: "+day.length,"Total: "+fmt(total)+" (Cash "+fmt(cash)+", UPI "+fmt(total-cash)+")","","By table:"];
+  byTable(day).forEach(function(r){out.push(r.label+": "+r.n+" bills, "+fmt(r.amt))});
+  out.push("","Items sold:");
+  aggregate(day).forEach(function(r){out.push(r.qty+" x "+r.name+" @"+r.p+" = "+r.amt)});
+  var ex=expsOn(S.date);
+  out.push("","Expenses: "+fmt(sumBy(ex))+" (Cash "+fmt(sumBy(ex,"Cash"))+", UPI "+fmt(sumBy(ex,"UPI"))+")");
+  ex.forEach(function(e){out.push(e.cat+" - "+fmt(e.amt)+" "+e.pay+(e.desc?" ("+e.desc+")":""))});
+  out.push("","Net (sales - expenses): "+fmt(total-sumBy(ex)));
+  return out.join("\n");
+}
+
+/* ---------- expenses screen ---------- */
+function expsOn(d){return expenses.filter(function(e){return e.date===d}).sort(function(a,b){return b.ts-a.ts})}
+function sumBy(list,pay){return list.filter(function(e){return !pay||e.pay===pay}).reduce(function(a,e){return a+e.amt},0)}
+function renderExp(){
+  var day=expsOn(S.edate);
+  var tot=sumBy(day),cash=sumBy(day,"Cash"),upi=sumBy(day,"UPI");
+  if(!S.ecat||expCats.indexOf(S.ecat)<0)S.ecat=expCats[0]||"";
+  var opts=expCats.map(function(c){return '<option value="'+esc(c)+'"'+(c===S.ecat?' selected':'')+'>'+esc(c)+'</option>'}).join("");
+  var rows=day.length?day.map(function(e){
+    var conf=S.confirm==="exp:"+e.id;
+    return '<li class="brow"><div class="brtop"><b>'+esc(e.cat)+' <span class="pill'+(e.pay==="UPI"?' upi':'')+'">'+esc(e.pay)+'</span></b><span class="amt num">'+fmt(e.amt)+'</span></div>'
+      +(e.desc?'<div class="britems">'+esc(e.desc)+'</div>':'')
+      +'<div class="brmeta">'+timeStr(e.ts)+'</div>'
+      +'<div class="brbtns">'+(conf?'<button class="btn sm danger" data-act="expDelYes" data-id="'+e.id+'">Tap again to delete</button><button class="btn sm" data-act="cancelConfirm">Keep</button>':'<button class="btn sm danger" data-act="expDel" data-id="'+e.id+'">Delete</button>')+'</div></li>';
+  }).join(""):'<li class="brow" style="color:var(--muted)">No expenses on this date.</li>';
+  $("#view").innerHTML=
+    '<div class="head"><h2>Expenses</h2><label class="field"><span>Date</span><input type="date" id="edateIn" value="'+esc(S.edate)+'" max="'+today()+'"></label></div>'
+    +'<div class="tiles"><div class="tile main"><span>Total expenses</span><b class="num">'+fmt(tot)+'</b></div><div class="tile"><span>Cash</span><b class="num">'+fmt(cash)+'</b></div><div class="tile"><span>UPI</span><b class="num">'+fmt(upi)+'</b></div></div>'
+    +'<div class="cols"><section class="panel"><h3>Add expense</h3>'
+    +'<div class="ef"><label class="field"><span>Category</span><select id="eCatSel">'+opts+'</select></label>'
+    +'<label class="field"><span>Amount (₹)</span><input id="eAmt" type="number" inputmode="numeric" min="1" step="1" value="'+esc(S.eamt)+'"></label></div>'
+    +'<div class="field" style="margin-bottom:10px"><span>Paid by</span><div class="seg" role="group" aria-label="Paid by">'
+    +'<button data-act="epay" data-v="Cash" aria-pressed="'+(S.epay==="Cash")+'">Cash</button><button data-act="epay" data-v="UPI" aria-pressed="'+(S.epay==="UPI")+'">UPI</button></div></div>'
+    +'<label class="field" style="margin-bottom:12px"><span>Description</span><input id="eDesc" maxlength="120" placeholder="e.g. 25 litre milk, paid to dairy" value="'+esc(S.edesc)+'"></label>'
+    +'<button class="btn primary" data-act="expAdd">Add expense</button><p class="err" id="eErr"></p>'
+    +'<p class="hint">Need another category? Add it in Menu items.</p></section>'
+    +'<section class="panel"><h3>Expenses on '+longDate(S.edate)+'</h3><ul class="blist">'+rows+'</ul></section></div>';
+}
+function addExpense(){
+  var err=$("#eErr");var amt=Math.round(Number(S.eamt));
+  if(!S.ecat){err.textContent="Add an expense category first in Menu items.";return}
+  if(!(amt>0)||!isFinite(amt)){err.textContent="Enter an amount above zero.";return}
+  var e={id:uid("e"),kind:"expense",date:S.edate,ts:Date.now(),cat:S.ecat,amt:amt,pay:S.epay,desc:String(S.edesc||"").trim().slice(0,120)};
+  expenses.push(e);persistExp();queueOp({t:"add",bill:e});
+  S.eamt="";S.edesc="";renderExp();toast(e.cat+" "+fmt(e.amt)+" ("+e.pay+") added");
+}
+function shopHtml(){
+  return '<h3 class="gh">Shop details</h3><section class="panel"><div class="ef"><label class="field"><span>Shop name</span><input id="shopN" maxlength="30" value="'+esc(SHOP)+'"></label>'
+    +'<label class="field"><span>Tagline (shown on bills)</span><input id="shopT" maxlength="40" value="'+esc(TAG)+'"></label></div>'
+    +'<button class="btn" data-act="shopSave">Save shop details</button><p class="hint" style="margin-top:10px">Shown at the top of the app and on every bill, SMS and WhatsApp message.</p></section>';
+}
+function staffHtml(){
+  if(!CLOUD)return '';
+  if(!isOwner)return '<h3 class="gh">Staff access</h3><section class="panel"><p class="hint">You are signed in as staff. Only the owner can add or remove staff.</p></section>';
+  var rows=members.map(function(m,i){
+    var conf=S.confirm==="mem:"+i;
+    return '<li class="mrow"><span class="mn">'+esc(m)+'</span><span class="mb">'+(conf?'<button class="btn sm danger" data-act="memDelYes" data-i="'+i+'">Tap again to remove</button><button class="btn sm" data-act="cancelConfirm">Keep</button>':'<button class="btn sm danger" data-act="memDel" data-i="'+i+'">Remove</button>')+'</span></li>';
+  }).join("");
+  return '<h3 class="gh">Staff access</h3><section class="panel"><p class="hint">Staff who log in with these Google emails see the bills, menu and expenses of this shop.</p>'
+    +'<div class="ef"><label class="field"><span>Staff Google email</span><input id="nStaff" type="email" inputmode="email" autocapitalize="none" autocomplete="off" maxlength="80" placeholder="name@gmail.com"></label></div>'
+    +'<button class="btn" data-act="memAdd">Add staff</button><p class="err" id="mMsg"></p></section>'
+    +(rows?'<ul class="mlist" style="margin-top:10px">'+rows+'</ul>':'');
+}
+function catsHtml(){
+  var rows=expCats.map(function(c,i){
+    var conf=S.confirm==="cat:"+i;
+    return '<li class="mrow"><span class="mn">'+esc(c)+'</span><span class="mb">'+(conf?'<button class="btn sm danger" data-act="catDelYes" data-i="'+i+'">Tap again to delete</button><button class="btn sm" data-act="cancelConfirm">Keep</button>':'<button class="btn sm danger" data-act="catDel" data-i="'+i+'">Delete</button>')+'</span></li>';
+  }).join("");
+  return '<h3 class="gh">Expense categories</h3><section class="panel"><div class="ef"><label class="field"><span>New category</span><input id="nCatExp" maxlength="30" placeholder="e.g. Packaging"></label></div>'
+    +'<button class="btn" data-act="catAdd">Add category</button><p class="err" id="cMsg"></p><p class="hint">Deleting a category does not change expenses you already saved.</p></section>'
+    +'<ul class="mlist" style="margin-top:10px">'+rows+'</ul>';
+}
+
+/* ---------- menu screen ---------- */
+function priceText(m){return m.v.map(fmt).join(" / ")}
+function rowHtml(m){
+  if(S.editId===m.id){
+    var inputs=m.v.concat([""]).map(function(p,i){return '<label class="field"><span>'+(i<m.v.length?'Price '+(i+1):'Extra price')+'</span><input class="ep" type="number" inputmode="numeric" min="1" step="1" value="'+esc(p)+'"'+(i===m.v.length?' placeholder="Optional"':'')+'></label>'}).join("");
+    return '<li class="mrow editing"><div class="ef"><label class="field"><span>Name</span><input id="eName" value="'+esc(m.name)+'" maxlength="40"></label><label class="field"><span>Category</span><input id="eCat" list="catlist" value="'+esc(m.cat)+'" maxlength="30"></label></div>'
+      +'<div class="ef">'+inputs+'</div><p class="hint">Use more than one price for items sold at different rates, like Bisleri 10 / 20.</p>'
+      +'<div class="mb"><button class="btn sm primary" data-act="menuSave" data-id="'+m.id+'">Save</button><button class="btn sm" data-act="menuCancel">Cancel</button></div><p class="err" id="eMsg"></p></li>';
+  }
+  var conf=S.confirm==="item:"+m.id;
+  return '<li class="mrow"><span class="mn">'+esc(m.name)+'</span><span class="mp num">'+priceText(m)+'</span><span class="mb"><button class="btn sm" data-act="menuEdit" data-id="'+m.id+'">Edit</button>'
+    +(conf?'<button class="btn sm danger" data-act="menuDelYes" data-id="'+m.id+'">Tap again to delete</button><button class="btn sm" data-act="cancelConfirm">Keep</button>':'<button class="btn sm danger" data-act="menuDel" data-id="'+m.id+'">Delete</button>')+'</span></li>';
+}
+function renderMenuTab(){
+  var groups=cats().map(function(c){return '<h3 class="gh">'+esc(c)+'</h3><ul class="mlist">'+menu.filter(function(m){return m.cat===c}).map(rowHtml).join("")+'</ul>'}).join("");
+  var resetConf=S.confirm==="reset";
+  $("#view").innerHTML=
+    '<div class="head"><h2>Menu items</h2></div>'
+    +'<section class="panel addform"><h3>Add an item</h3><div class="ef"><label class="field"><span>Name</span><input id="nName" maxlength="40" placeholder="e.g. Sabudana Khichdi"></label>'
+    +'<label class="field"><span>Category</span><input id="nCat" list="catlist" maxlength="30" placeholder="e.g. Breakfast"></label>'
+    +'<label class="field"><span>Price (₹)</span><input id="nP1" type="number" inputmode="numeric" min="1" step="1"></label>'
+    +'<label class="field"><span>Second price (optional)</span><input id="nP2" type="number" inputmode="numeric" min="1" step="1"></label></div>'
+    +'<datalist id="catlist">'+cats().map(function(c){return '<option value="'+esc(c)+'"></option>'}).join("")+'</datalist>'
+    +'<button class="btn primary" data-act="menuAdd">Add to menu</button><p class="err" id="nMsg"></p></section>'
+    +groups
+    +shopHtml()+staffHtml()+catsHtml()+printerHtml()+accountHtml()+'<div style="margin-top:22px">'+(resetConf?'<button class="btn danger" data-act="resetYes">Tap again to restore the starting menu</button> <button class="btn" data-act="cancelConfirm">Keep my menu</button>':'<button class="btn" data-act="reset">Restore starting menu</button>')+'</div>';
+}
+function readPrices(nodes){
+  var out=[];for(var i=0;i<nodes.length;i++){var raw=String(nodes[i].value).trim();if(raw==="")continue;var n=Math.round(Number(raw));if(!(n>0)||!isFinite(n))return null;if(out.indexOf(n)<0)out.push(n)}
+  return out;
+}
+function addMenuItem(){
+  var name=$("#nName").value.trim(),cat=$("#nCat").value.trim(),msg=$("#nMsg");
+  var prices=readPrices([$("#nP1"),$("#nP2")]);
+  if(!name){msg.textContent="Enter the item name.";return}
+  if(!prices||!prices.length){msg.textContent="Enter a price above zero.";return}
+  menu.push({id:uid("i"),name:name,cat:cat||"Other",v:prices});persistMenu();renderMenuTab();toast(name+" added");
+}
+function saveMenuItem(id){
+  var it=itemById(id);if(!it)return;
+  var name=$("#eName").value.trim(),cat=$("#eCat").value.trim(),msg=$("#eMsg");
+  var prices=readPrices(document.querySelectorAll(".ep"));
+  if(!name){msg.textContent="Enter the item name.";return}
+  if(!prices||!prices.length){msg.textContent="Enter at least one price above zero.";return}
+  it.name=name;it.cat=cat||"Other";it.v=prices;persistMenu();S.editId=null;renderMenuTab();toast("Saved");
+}
+
+/* ---------- tabs ---------- */
+function render(){
+  document.querySelectorAll(".tab").forEach(function(b){b.setAttribute("aria-selected",String(b.dataset.v===S.tab))});
+  document.body.classList.toggle("on-order",S.tab==="order");
+  closeSheet();S.confirm=null;
+  if(S.tab==="order")mountOrder();else if(S.tab==="sales")renderSales();else if(S.tab==="exp")renderExp();else renderMenuTab();
+  updateHdr();
+  window.scrollTo(0,0);
+}
+function rerenderTab(){
+  if(S.tab==="sales")renderSales();else if(S.tab==="exp")renderExp();else if(S.tab==="menu")renderMenuTab();
+}
+function refreshView(){
+  if(S.tab==="order"){if($("#bill"))renderBill()}else if(S.tab==="sales")renderSales();
+}
+function billById(id){for(var i=0;i<bills.length;i++)if(bills[i].id===id)return bills[i];return null}
+
+/* ---------- events ---------- */
+document.addEventListener("click",function(e){
+  var b=e.target.closest("[data-act]");if(!b)return;
+  var a=b.dataset.act,v=b.dataset.v,id=b.dataset.id;
+  switch(a){
+    case "shopSave":
+      var sn1=$("#shopN").value.trim().slice(0,30),st1=$("#shopT").value.trim().slice(0,40);
+      if(!sn1){toast("Enter the shop name.");break}
+      SHOP=sn1;TAG=st1;persistShop();applyShop();toast("Shop details saved");break;
+    case "memAdd":
+      var me=$("#nStaff").value.trim().toLowerCase(),mm=$("#mMsg");
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(me)){mm.textContent="Enter a valid email address.";break}
+      if(members.indexOf(me)>=0){mm.textContent="That email already has access.";break}
+      sb.from("members").upsert({owner_id:userId,email:me}).then(function(r){
+        if(r.error){toast("Could not add staff. Run the latest setup SQL in Supabase.");return}
+        members.push(me);renderMenuTab();toast("Staff added");
+      },function(){toast("No internet. Try again.")});
+      break;
+    case "memDel":S.confirm="mem:"+b.dataset.i;renderMenuTab();break;
+    case "memDelYes":
+      var mi=Number(b.dataset.i),mem=members[mi];
+      if(mem===undefined)break;
+      sb.from("members").delete().eq("owner_id",userId).eq("email",mem).then(function(r){
+        if(r.error){toast("Could not remove. Try again.");return}
+        members.splice(mi,1);S.confirm=null;renderMenuTab();toast("Staff removed");
+      },function(){toast("No internet. Try again.")});
+      break;
+    case "epay":S.epay=v;renderExp();break;
+    case "expAdd":addExpense();break;
+    case "expDel":S.confirm="exp:"+id;renderExp();break;
+    case "expDelYes":expenses=expenses.filter(function(x){return x.id!==id});persistExp();queueOp({t:"del",id:id});S.confirm=null;renderExp();toast("Expense deleted");break;
+    case "catAdd":
+      var cn=$("#nCatExp").value.trim();
+      if(!cn){$("#cMsg").textContent="Enter the category name.";break}
+      if(expCats.some(function(c){return c.toLowerCase()===cn.toLowerCase()})){$("#cMsg").textContent="That category already exists.";break}
+      expCats.push(cn);persistCats();renderMenuTab();toast(cn+" added");break;
+    case "catDel":S.confirm="cat:"+b.dataset.i;renderMenuTab();break;
+    case "catDelYes":expCats.splice(Number(b.dataset.i),1);persistCats();S.confirm=null;renderMenuTab();toast("Category removed");break;
+    case "pm":P.m=v;savePrinter();renderMenuTab();break;
+    case "pw":P.w=Number(v)===80?80:58;savePrinter();renderMenuTab();break;
+    case "pconn":connectPrinter();break;
+    case "ptest":printBill(sampleBill());break;
+    case "logout":if(sb)sb.auth.signOut().then(function(){location.reload()},function(){location.reload()});break;
+    case "tab":S.tab=v;render();break;
+    case "table":S.tbl=v;renderAll();break;
+    case "cat":S.cat=v;renderCats();renderGrid();break;
+    case "add":addLine(id,Number(b.dataset.p));break;
+    case "inc":changeQty(b.dataset.k,1);break;
+    case "dec":changeQty(b.dataset.k,-1);break;
+    case "pay":O().pay=v;persistOpen();renderBill();break;
+    case "clear":orders[S.tbl]=emptyOrder();refreshOrder();break;
+    case "save":saveBill(false);break;
+    case "savePrint":saveBill(true);break;
+    case "saveSms":
+      if(!cleanPhone(O().phone)){toast("Enter a valid 10-digit mobile number.");var ci=$("#custIn");if(ci)ci.focus();break}
+      saveBill(false,true);break;
+    case "saveWa":
+      if(!cleanPhone(O().phone)){toast("Enter a valid 10-digit mobile number.");var cw=$("#custIn");if(cw)cw.focus();break}
+      saveBill(false,false,true);break;
+    case "billWa":var wb=billById(id);if(wb)sendWa(wb);break;
+    case "billSms":var sb2=billById(id);if(sb2)sendSms(sb2);break;
+    case "copyDraft":if(O().cart.length)copyText(billText(currentBill()));break;
+    case "openSheet":openSheet();break;
+    case "closeSheet":closeSheet();break;
+    case "billPrint":var pb=billById(id);if(pb)printBill(pb);break;
+    case "billCopy":var cb=billById(id);if(cb)copyText(billText(cb));break;
+    case "billDel":S.confirm="bill:"+id;renderSales();break;
+    case "billDelYes":bills=bills.filter(function(x){return x.id!==id});persistBills();queueOp({t:"del",id:id});S.confirm=null;renderSales();updateHdr();toast("Bill deleted");break;
+    case "cancelConfirm":S.confirm=null;rerenderTab();break;
+    case "dayCopy":copyText(daySummary());break;
+    case "menuEdit":S.editId=id;S.confirm=null;renderMenuTab();break;
+    case "menuCancel":S.editId=null;renderMenuTab();break;
+    case "menuSave":saveMenuItem(id);break;
+    case "menuAdd":addMenuItem();break;
+    case "menuDel":S.confirm="item:"+id;renderMenuTab();break;
+    case "menuDelYes":menu=menu.filter(function(m){return m.id!==id});persistMenu();S.confirm=null;S.cat="All";renderMenuTab();toast("Item removed");break;
+    case "reset":S.confirm="reset";renderMenuTab();break;
+    case "resetYes":menu=JSON.parse(JSON.stringify(DEFAULT_MENU));persistMenu();S.confirm=null;S.editId=null;S.cat="All";renderMenuTab();toast("Starting menu restored");break;
+  }
+});
+document.addEventListener("input",function(e){
+  var t=e.target;
+  if(t.id==="discIn"){O().disc=t.value===""?0:Math.max(0,Math.floor(Number(t.value)||0));updateTotalsOnly()}
+  else if(t.id==="custIn"){O().phone=t.value.replace(/[^0-9+ ]/g,"").slice(0,16);persistOpen()}
+  else if(t.id==="eAmt")S.eamt=t.value;
+  else if(t.id==="eDesc")S.edesc=t.value;
+});
+document.addEventListener("change",function(e){
+  if(e.target.id==="dateIn"&&e.target.value){S.date=e.target.value;S.confirm=null;renderSales()}
+  if(e.target.id==="edateIn"&&e.target.value){S.edate=e.target.value;S.confirm=null;renderExp()}
+  if(e.target.id==="eCatSel")S.ecat=e.target.value;
+});
+
+
+
+/* ---------- online login and sync ---------- */
+var sb=null,userId=null,authId=null,isOwner=true,members=[],userName="",ready=false,pollT=null,kvTimer=null,polling=false,flushing=false;
+var lastSent={},inflight={};
+var pending=rawLoad(KEY_PENDING,[]);if(!Array.isArray(pending))pending=[];
+function savePending(){rawSave(KEY_PENDING,pending)}
+function setSync(ok){
+  if(!CLOUD)return;
+  var n=$("#storeNotice");if(!n)return;
+  n.firstElementChild.textContent="No internet. Your changes will be saved online when the connection returns.";
+  n.hidden=ok;
+}
+function accountHtml(){
+  if(CLOUD)return '<section class="panel" style="margin-top:22px"><h3>Account</h3><p class="hint">Signed in as <b>'+esc(userName)+'</b>'+(isOwner?'':' (staff)')+'. Your menu and bills are saved online and open on every device you log in to.</p><button class="btn" data-act="logout">Log out</button></section>';
+  return '<section class="panel" style="margin-top:22px"><h3>Account</h3><p class="hint">Online login is not turned on. Bills are saved only in this browser.</p></section>';
+}
+function snapshotKeys(){
+  var o={menu:JSON.stringify(menu),expcats:JSON.stringify(expCats),shop:JSON.stringify({name:SHOP,tag:TAG})};
+  tableKeys().forEach(function(k){o["o:"+k]=JSON.stringify(orders[k])});
+  return o;
+}
+function hasDiff(){
+  var s=snapshotKeys();
+  return Object.keys(s).some(function(k){return s[k]!==lastSent[k]});
+}
+function anyInflight(){return Object.keys(inflight).some(function(k){return inflight[k]})}
+function dirtyAny(){return kvTimer!==null||anyInflight()||hasDiff()}
+function schedKv(){
+  if(!CLOUD||!ready)return;
+  clearTimeout(kvTimer);
+  kvTimer=setTimeout(function(){kvTimer=null;syncKv()},250);
+}
+function syncKv(){
+  if(!CLOUD||!sb||!userId||!ready)return;
+  var snap=snapshotKeys();
+  Object.keys(snap).forEach(function(key){
+    if(snap[key]===lastSent[key]||inflight[key])return;
+    inflight[key]=true;var sent=snap[key];
+    sb.from("kv").upsert({user_id:userId,key:key,value:JSON.parse(sent),updated_at:new Date().toISOString()}).then(function(r){
+      inflight[key]=false;
+      if(r.error){setSync(false)}else{lastSent[key]=sent;setSync(true);syncKv()}
+    },function(){inflight[key]=false;setSync(false)});
+  });
+}
+function queueOp(op){
+  if(!CLOUD)return;
+  pending.push(op);savePending();flush();
+}
+function flush(){
+  if(!CLOUD||!sb||!userId||flushing||!pending.length)return;
+  flushing=true;var op=pending[0];
+  var p=op.t==="add"?sb.from("bills").upsert({id:op.bill.id,user_id:userId,ts:op.bill.ts,data:op.bill}):sb.from("bills").delete().eq("id",op.id);
+  p.then(function(r){
+    flushing=false;
+    if(r.error){setSync(false);return}
+    pending.shift();savePending();setSync(true);flush();
+  },function(){flushing=false;setSync(false)});
+}
+function applyPending(){
+  pending.forEach(function(op){
+    if(op.t==="add"){
+      var arr=op.bill.kind==="expense"?expenses:bills;
+      if(!arr.some(function(b){return b.id===op.bill.id}))arr.push(op.bill);
+    }else{
+      bills=bills.filter(function(b){return b.id!==op.id});
+      expenses=expenses.filter(function(b){return b.id!==op.id});
+    }
+  });
+}
+function applyKv(rows){
+  (rows||[]).forEach(function(r){
+    if(r.key==="menu"){
+      if(validMenu(r.value)&&(lastSent.menu===undefined||JSON.stringify(menu)===lastSent.menu)){menu=r.value;lastSent.menu=JSON.stringify(menu)}
+    }else if(r.key==="shop"){
+      if(r.value&&r.value.name&&(lastSent.shop===undefined||JSON.stringify({name:SHOP,tag:TAG})===lastSent.shop)){
+        SHOP=String(r.value.name);TAG=String(r.value.tag||"");lastSent.shop=JSON.stringify({name:SHOP,tag:TAG});
+      }
+    }else if(r.key==="expcats"){
+      if(Array.isArray(r.value)&&r.value.length&&(lastSent.expcats===undefined||JSON.stringify(expCats)===lastSent.expcats)){expCats=r.value;lastSent.expcats=JSON.stringify(expCats)}
+    }else if(r.key.indexOf("o:")===0){
+      var k=r.key.slice(2);
+      if(tableKeys().indexOf(k)<0)return;
+      var cur=JSON.stringify(orders[r.key.slice(2)]);
+      if(lastSent[r.key]!==undefined&&cur!==lastSent[r.key])return;
+      orders[k]=normOrder(r.value);lastSent[r.key]=JSON.stringify(orders[k]);
+    }
+  });
+}
+function fetchAllBills(){
+  var all=[];
+  function page(from){
+    return sb.from("bills").select("data").eq("user_id",userId).order("ts",{ascending:true}).range(from,from+999).then(function(r){
+      if(r.error)throw r.error;
+      r.data.forEach(function(x){if(x.data)all.push(x.data)});
+      return r.data.length===1000?page(from+1000):all;
+    });
+  }
+  return page(0);
+}
+function splitRecs(arr){
+  bills=arr.filter(function(x){return x.kind!=="expense"});
+  expenses=arr.filter(function(x){return x.kind==="expense"});
+}
+function pullAll(){
+  return Promise.all([sb.from("kv").select("key,value").eq("user_id",userId),fetchAllBills()]).then(function(res){
+    if(res[0].error)throw res[0].error;
+    applyKv(res[0].data);splitRecs(res[1]);
+  });
+}
+function pullLight(){
+  var mx=bills.concat(expenses).reduce(function(a,b){return Math.max(a,b.ts||0)},0);
+  return Promise.all([sb.from("kv").select("key,value").eq("user_id",userId),sb.from("bills").select("data").eq("user_id",userId).gt("ts",mx).order("ts",{ascending:true})]).then(function(res){
+    if(res[0].error)throw res[0].error;if(res[1].error)throw res[1].error;
+    applyKv(res[0].data);
+    var have={};bills.concat(expenses).forEach(function(b){have[b.id]=1});
+    res[1].data.forEach(function(x){var d=x.data;if(d&&!have[d.id]){(d.kind==="expense"?expenses:bills).push(d)}});
+  });
+}
+function sig(){return JSON.stringify([menu,orders,expCats,bills.length,bills.length?bills[bills.length-1].id:"",expenses.length,expenses.length?expenses[expenses.length-1].id:""])}
+function rerenderLive(){
+  var ae=document.activeElement;
+  if(ae&&(ae.tagName==="INPUT"||ae.tagName==="SELECT"))return;
+  if(S.tab==="order"&&$("#bill"))renderAll();
+  else if(S.tab==="sales")renderSales();
+  else if(S.tab==="exp")renderExp();
+  else if(S.tab==="menu"&&!S.editId)renderMenuTab();
+  updateHdr();
+}
+function tick(full){
+  if(!ready||document.hidden)return;
+  syncKv();flush();
+  if(polling||dirtyAny()||pending.length)return;
+  polling=true;var before=sig();
+  (full?pullAll():pullLight()).then(function(){
+    polling=false;setSync(true);
+    if(sig()!==before)rerenderLive();
+  },function(){polling=false;setSync(false)});
+}
+function loginMode(m){
+  $("#login").hidden=false;
+  $("#loginForm").hidden=(m==="loading");
+  $("#lload").hidden=(m!=="loading");
+  $("#lbtn").disabled=false;
+  if(m!=="loading")setTimeout(function(){var i=$("#lid");if(i)i.focus()},0);
+}
+function resolveShop(user){
+  authId=user.id;userId=user.id;isOwner=true;members=[];
+  var em=String(user.email||"").toLowerCase();
+  userName=/@vvbilling\.app$/.test(em)?em.split("@")[0]:em;
+  return sb.from("members").select("owner_id").eq("email",em).then(function(r){
+    if(!r.error&&r.data&&r.data.length&&r.data[0].owner_id!==user.id){userId=r.data[0].owner_id;isOwner=false}
+  },function(){}).then(function(){
+    if(!isOwner)return;
+    return sb.from("members").select("email").eq("owner_id",userId).then(function(r){
+      if(!r.error&&r.data)members=r.data.map(function(x){return x.email});
+    },function(){});
+  });
+}
+function enter(user){
+  loginMode("loading");
+  resolveShop(user).then(function(){return pullAll()}).then(function(){
+    applyPending();ready=true;
+    $("#login").hidden=true;
+    render();flush();syncKv();
+    clearInterval(pollT);pollT=setInterval(function(){tick(false)},15000);
+  },function(){
+    loginMode("form");
+    $("#lerr").textContent="Could not load your data. Check the internet and log in again.";
+  });
+}
+function boot(){
+  if(!CLOUD){render();return}
+  if(!window.supabase||!window.supabase.createClient){
+    loginMode("form");$("#lerr").textContent="Could not load the login tool. Check the internet and reload the page.";return;
+  }
+  sb=window.supabase.createClient(String(CFG.url).trim(),String(CFG.key).trim());
+  sb.auth.onAuthStateChange(function(ev){if(ev==="SIGNED_OUT"&&ready)location.reload()});
+  $("#loginForm").addEventListener("submit",function(e){
+    e.preventDefault();
+    var raw=$("#lid").value.trim().toLowerCase();
+    var id=raw.indexOf("@")>0?raw.replace(/\s/g,""):raw.replace(/[^a-z0-9._-]/g,"");
+    var pw=$("#lpw").value;var err=$("#lerr");err.textContent="";
+    if(!id||!pw){err.textContent="Enter your login ID and password.";return}
+    $("#lbtn").disabled=true;
+    sb.auth.signInWithPassword({email:id.indexOf("@")>0?id:id+LOGIN_DOMAIN,password:pw}).then(function(r){
+      $("#lbtn").disabled=false;
+      if(r.error||!r.data||!r.data.user){
+        var em=String(r.error&&r.error.message||"");
+        if(/fetch|network/i.test(em))err.textContent="No internet. Try again.";
+        else if(/confirm/i.test(em))err.textContent="This user is not confirmed yet. In Supabase open Authentication, then Users, and confirm the user.";
+        else if(/api key|apikey|jwt/i.test(em))err.textContent="The Supabase key in index.html is not accepted. Check the URL and key.";
+        else if(/invalid login|credentials/i.test(em))err.textContent="Wrong login ID or password, or that user was not created in Supabase.";
+        else err.textContent="Login failed: "+em;
+        return;
+      }
+      $("#lpw").value="";enter(r.data.user);
+    },function(){$("#lbtn").disabled=false;err.textContent="No internet. Try again."});
+  });
+  $("#gbtn").addEventListener("click",function(){
+    $("#lerr").textContent="";
+    sb.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin+window.location.pathname}}).then(function(r){
+      if(r&&r.error)$("#lerr").textContent="Google login is not set up yet. Ask the owner to finish the setup.";
+    },function(){$("#lerr").textContent="No internet. Try again."});
+  });
+  document.addEventListener("visibilitychange",function(){if(!document.hidden)tick(true)});
+  loginMode("loading");
+  sb.auth.getSession().then(function(r){
+    if(r&&r.data&&r.data.session&&r.data.session.user)enter(r.data.session.user);
+    else loginMode("form");
+  },function(){loginMode("form")});
+}
+
+boot();
+})();
+</script>
+</body>
+</html>
